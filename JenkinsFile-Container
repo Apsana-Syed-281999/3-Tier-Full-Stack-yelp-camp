@@ -1,0 +1,74 @@
+pipeline {
+    agent any
+    stages{
+        stage("Code"){
+            steps{
+                git branch: 'main', url: 'https://github.com/Apsana-Syed-281999/3-Tier-Full-Stack-yelp-camp.git'
+            }
+        }
+        stage("CQA"){
+                environment{
+                    scannerHome = tool 'mySonar'
+                }
+            steps{
+                withSonarQubeEnv('mySonar') {   
+                      sh '''
+                       ${scannerHome}/bin/sonar-scanner \
+                       -Dsonar.projectKey=My_Sonar_Project \
+                       -Dsonar.sources=. \
+                      '''
+                }
+            }
+        }
+        stage("Quality-Gates"){
+            steps{
+                waitForQualityGate abortPipeline: true, credentialsId: 'sonar-credentials'
+            }
+        }
+        stage("OWASP-dependency-Check"){
+            steps{
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit', nvdCredentialsId: 'owasp-cred', odcInstallation: 'dp-check'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+        stage("Build image"){
+            steps{
+                sh 'docker build -t appimg .'
+            }
+        }
+        stage("Tag"){
+            steps{
+                sh 'docker tag appimg apsanadevops/event:appimg'
+            }
+        }
+        stage("Push"){
+            steps{
+                script{
+                    withDockerRegistry(credentialsId: 'docker-cred') {
+                        sh 'docker push apsanadevops/event:appimg'
+                    }
+                }
+            }
+        }
+        stage("Deploy"){
+            environment{
+                cloud_name = credentials('CLOUD-NAME')
+                cloud_key = credentials('CLOUD-KEY')
+                cloud_secret = credentials('CLOUD-SECRET')
+                map_token = credentials('MAP-TOKEN')
+                db_url = credentials('DB-URL')
+            }
+            steps{
+                sh '''
+                docker run -d --name app-con -p 2222:3000 \
+                -e CLOUDINARY_CLOUD_NAME=$cloud_name \
+                -e CLOUDINARY_KEY=$cloud_key \
+                -e CLOUDINARY_SECRET=$cloud_secret \
+                -e MAPBOX_TOKEN=$map_token \
+                -e DB_URL=$db_url \
+                apsanadevops/event:appimg
+                '''
+            }
+        }
+    }
+}
