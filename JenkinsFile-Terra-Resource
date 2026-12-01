@@ -1,0 +1,25 @@
+pipeline{
+    agent any
+    stages{
+        stage("terra-code"){
+            steps{
+                git branch: 'terra-code', url: 'https://github.com/Apsana-Syed-281999/3-Tier-Full-Stack-yelp-camp.git'
+            }
+        }
+        stage("terra-init"){
+            steps{
+                sh 'terraform init'
+            }
+        }
+        stage("terra-plan"){
+            steps{
+                sh 'terraform plan'
+            }
+        }
+        stage("terra-apply"){
+            steps{
+                sh 'terraform apply --auto-approve'
+            }
+        }
+    }
+}
