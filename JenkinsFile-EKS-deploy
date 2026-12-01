@@ -1,0 +1,63 @@
+pipeline {
+    agent any
+    stages{
+        stage("Code"){
+            steps{
+                git branch: 'main', url: 'https://github.com/Apsana-Syed-281999/3-Tier-Full-Stack-yelp-camp.git'
+            }
+        }
+        stage("CQA"){
+                environment{
+                    scannerHome = tool 'mySonar'
+                }
+            steps{
+                withSonarQubeEnv('mySonar') {   
+                      sh '''
+                       ${scannerHome}/bin/sonar-scanner \
+                       -Dsonar.projectKey=My_Sonar_Project \
+                       -Dsonar.sources=. \
+                      '''
+                }
+            }
+        }
+        stage("Quality-Gates"){
+            steps{
+                waitForQualityGate abortPipeline: true, credentialsId: 'sonar-credentials'
+            }
+        }
+        stage("OWASP-dependency-Check"){
+            steps{
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit', nvdCredentialsId: 'owasp-cred', odcInstallation: 'dp-check'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+        stage("Build image"){
+            steps{
+                sh 'docker build -t appimg .'
+            }
+        }
+        stage("Tag"){
+            steps{
+                sh 'docker tag appimg apsanadevops/event:appimg'
+            }
+        }
+        stage("Push"){
+            steps{
+                script{
+                    withDockerRegistry(credentialsId: 'docker-cred') {
+                        sh 'docker push apsanadevops/event:appimg'
+                    }
+                }
+            }
+        }
+        stage("Deploy"){
+            steps{
+                script{
+                    withKubeCredentials(kubectlCredentials: [[caCertificate: '', clusterName: 'EKS_CLOUD', contextName: '', credentialsId: 'k8s-cred', namespace: 'webapps', serverUrl: 'https://7A9534C9FF8BD2A2258965E49A2C023C.gr7.us-east-1.eks.amazonaws.com']]) {
+                        sh 'kubectl apply -f Manifests/'
+                    }
+                }
+            }
+        }
+    }
+}
